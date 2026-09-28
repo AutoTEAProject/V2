@@ -2,7 +2,7 @@
 
 `autotea-v2` 프로젝트(워크스페이스: Duckgii's Projects)에 이미 배포되어 있습니다.
 
-- 프론트: https://frontend-production-1cf6c.up.railway.app
+- 프론트: https://tea-calculator.up.railway.app
 - 백엔드: https://backend-production-1070c.up.railway.app (`/actuator/health`)
 - python-engine: private networking으로만 열려있음(`python-engine.railway.internal:8000`), 공개 URL 없음
 - Postgres: Railway 플러그인
