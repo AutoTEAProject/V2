@@ -65,14 +65,153 @@ PostgreSQL     업로드한 입력 파일과 계산 결과 저장, Flyway 마이
 - python-engine은 공개 URL 없이 Railway 내부 네트워크로만 열려 있습니다.
 - 배포 구성(서비스, Dockerfile 빌드, healthcheck, 서비스 간 참조 변수)은 `.railway/railway.ts`에 코드로 관리하고, 비밀값은 파일에 넣지 않았습니다.
 
-## 실행
+## 실행 가이드
 
-로컬에서는 Docker Compose로 전체 서비스를 띄웁니다.
+처음 보는 사람도 그대로 따라 할 수 있게 로컬에서 띄우는 과정을 단계별로 적었습니다. 아래 화면은 모두 Ubuntu에서 실제로 실행해 찍은 것입니다. macOS와 Windows(WSL2)에서도 명령은 같습니다.
+
+### 준비물
+
+| 도구 | 설치 | 확인 명령 |
+|:--|:--|:--|
+| Git | macOS는 `xcode-select --install`, Ubuntu는 `sudo apt install git` | `git --version` |
+| Docker Desktop (Docker Compose 포함) | [docker.com](https://www.docker.com/products/docker-desktop/)에서 설치 후 실행 | `docker compose version` |
+| make | macOS는 Git과 함께 설치됨, Ubuntu는 `sudo apt install make` | `make --version` |
+
+Java, Node.js, Python은 따로 설치하지 않아도 됩니다. 백엔드, 프런트엔드, 계산 엔진, DB가 모두 Docker 컨테이너 안에서 빌드되고 실행됩니다.
+
+### 1단계. 코드 받기
 
 ```bash
-cp infra/.env.example infra/.env   # JWT_SECRET, GOOGLE_CLIENT_ID 등 입력
-make          # docker compose -f infra/docker-compose.yml up -d --build
-make clean    # 중지
+git clone https://github.com/AutoTEAProject/V2.git autotea-v2
+cd autotea-v2
 ```
+
+<img src="https://github.com/user-attachments/assets/946a0450-de13-4664-9a13-5de69e5fba06" width="720" alt="1단계: git clone">
+
+### 2단계. 환경 변수 파일 만들기
+
+예시 파일을 복사해 `infra/.env`를 만듭니다.
+
+```bash
+cp infra/.env.example infra/.env
+```
+
+<img src="https://github.com/user-attachments/assets/c2a35bc2-f12b-440c-8017-463827f3822e" width="720" alt="2단계: .env 복사 후 내용">
+
+`infra/.env`를 편집기로 열어 아래 세 줄을 채웁니다.
+
+| 항목 | 넣을 값 |
+|:--|:--|
+| `JWT_SECRET` | `openssl rand -base64 48` 실행 결과 (32바이트 이상 무작위 문자열) |
+| `GOOGLE_CLIENT_ID` | Google Cloud Console에서 만든 OAuth 클라이언트 ID (웹 애플리케이션). 승인된 JavaScript 출처에 `http://localhost:5174`를 추가 |
+| `CORS_ALLOWED_ORIGINS` | `http://localhost:5174` (Docker로 띄운 프런트엔드 주소. 예시 파일의 5173은 `npm run dev`로 따로 띄울 때 주소) |
+
+<img src="https://github.com/user-attachments/assets/7df43022-f864-4292-bbe9-a1f5ca2e7160" width="720" alt="2단계: 채운 값 확인">
+
+### 3단계. 전체 서비스 띄우기
+
+```bash
+make
+```
+
+처음에는 이미지 내려받기와 빌드 때문에 몇 분 걸립니다. 마지막에 컨테이너 4개가 모두 `Started`로 바뀌면 끝난 것입니다.
+
+<img src="https://github.com/user-attachments/assets/528e37cb-0f37-4859-a3f1-c39d9e8a1b95" width="720" alt="3단계: make 실행 결과">
+
+### 4단계. 제대로 떴는지 확인하기
+
+```bash
+docker compose -f infra/docker-compose.yml ps
+```
+
+`db`, `python-engine`은 `healthy`, `backend`, `frontend`는 `Up`이면 정상입니다.
+
+<img src="https://github.com/user-attachments/assets/3184da4f-5ba3-42ea-9a1f-9137f4afc89b" width="720" alt="4단계: 컨테이너 상태">
+
+백엔드는 헬스체크 주소로 확인합니다. `"status":"UP"`이 나오면 됩니다.
+
+```bash
+curl http://localhost:8081/actuator/health
+```
+
+<img src="https://github.com/user-attachments/assets/82228548-8674-45e3-98fd-acf43129bcfd" width="720" alt="4단계: 헬스체크">
+
+백엔드 로그에서 `Started BackendApplication`이 보이면 DB 마이그레이션까지 끝난 상태입니다.
+
+```bash
+docker compose -f infra/docker-compose.yml logs backend
+```
+
+<img src="https://github.com/user-attachments/assets/1e060536-53c3-4a31-8aee-51f7bf285f31" width="720" alt="4단계: 백엔드 기동 로그">
+
+| 주소 | 용도 |
+|:--|:--|
+| http://localhost:5174 | 웹 화면 (프런트엔드) |
+| http://localhost:8081 | 백엔드 API |
+| localhost:5432 | PostgreSQL (DB 이름, 계정, 비밀번호 모두 `autotea`) |
+
+### 5단계. 로그인
+
+브라우저에서 http://localhost:5174 를 열고 **Google 계정으로 로그인**을 누릅니다.
+
+<img src="https://github.com/user-attachments/assets/3581416a-42d5-4011-bb20-7e7132646e97" width="720" alt="5단계: 로그인 화면">
+
+> 아래 6~8단계 화면은 구글 로그인을 거치지 않고 DB에 넣은 테스트 사용자(`README 데모`)로 찍었습니다. 직접 실행할 때는 2단계에서 넣은 OAuth 클라이언트로 로그인하면 같은 화면이 나옵니다.
+
+### 6단계. 프로젝트(공정) 만들기
+
+로그인하면 프로젝트 목록이 나옵니다. 처음에는 비어 있습니다.
+
+<img src="https://github.com/user-attachments/assets/64cc4a8a-1f5a-472e-82e3-8e81898cfe88" width="860" alt="6단계: 빈 프로젝트 목록">
+
+이름과 설명을 적고 **프로젝트 생성**을 누릅니다.
+
+<img src="https://github.com/user-attachments/assets/a2feb644-cfaa-4805-ab91-4518147f7733" width="860" alt="6단계: 프로젝트 입력">
+
+목록에 새 프로젝트가 생기면 이름을 눌러 들어갑니다.
+
+<img src="https://github.com/user-attachments/assets/e8b76ed9-0260-465c-b05f-ce36addd7370" width="860" alt="6단계: 프로젝트 생성됨">
+
+### 7단계. 탭별 설정
+
+프로젝트 화면에는 탭이 네 개 있습니다.
+
+**실행** 탭에서는 Aspen Plus에서 뽑은 `input.xlsx`와 `input.rep`를 골라 **업로드 및 장치 파싱**을 누릅니다. 먼저 장치와 stream 목록만 읽어 오고, 아래 실행 이력에 기록이 쌓입니다.
+
+<img src="https://github.com/user-attachments/assets/ac64d542-888e-4631-a949-832524f12c52" width="860" alt="7단계: 실행 탭">
+
+**장치비 설정** 탭에서는 장치 타입(가열기, 열교환기, 압축기, 반응기)마다 쓸 비용식과 기본 수식을 고릅니다. 직접 등록한 수식 대신 Aspen Plus 계산값을 쓰도록 바꿀 수도 있고, **+ 새 수식 추가**로 수식을 늘릴 수 있습니다.
+
+<img src="https://github.com/user-attachments/assets/102bb884-23bb-458c-b769-41d43733cce6" width="860" alt="7단계: 장치비 설정 탭">
+
+**Utility 설정** 탭에서는 냉각수, 가열, 전력, 스팀 단가를 고치고, 장치 타입별로 어떤 utility를 계산에 넣을지 고릅니다. 단가는 모든 프로젝트에 같이 적용됩니다.
+
+<img src="https://github.com/user-attachments/assets/d86da7d9-7d62-4d46-9633-1ddfb698408f" width="860" alt="7단계: Utility 설정 탭">
+
+**원료/제품 설정** 탭에서는 연간 가동 시간과 감가상각 내용연수를 정하고, 파일을 올린 뒤에는 원료(입력)와 제품(출력) stream과 원료 단가를 고릅니다.
+
+<img src="https://github.com/user-attachments/assets/05adb593-eaaf-4870-b20d-5e502e9d145f" width="860" alt="7단계: 원료/제품 설정 탭">
+
+### 8단계. 계산하고 결과 받기
+
+설정을 저장한 뒤 **실행** 탭의 실행 이력에서 계산을 돌리면, 끝난 실행에서 `output.xlsx`를 내려받을 수 있습니다.
+
+> 연구실 공정 데이터는 공개할 수 없어서 `input.xlsx`, `input.rep`를 올린 뒤의 화면과 결과 파일은 캡처하지 않았습니다. 두 파일은 Aspen Plus 시뮬레이션에서 내보낸 결과(엑셀)와 리포트(.rep)이고, 이름을 꼭 `input.xlsx`, `input.rep`로 맞춥니다.
+
+### 9단계. 끄기
+
+```bash
+make clean     # 컨테이너 끄기 (DB 데이터는 볼륨에 남음)
+make fclean    # 컨테이너와 DB 볼륨, 빌드한 이미지까지 삭제
+```
+
+<img src="https://github.com/user-attachments/assets/9a937841-a504-4262-893a-a178a5ab4c30" width="720" alt="9단계: make clean">
+
+### 자주 나는 문제
+
+| 증상 | 원인과 해결 |
+|:--|:--|
+| `make` 할 때 `JWT_SECRET must be set` 또는 `GOOGLE_CLIENT_ID must be set` | `infra/.env`에 값이 비어 있습니다. 2단계를 다시 확인합니다. |
+| 화면은 뜨는데 로그인 뒤 목록을 못 불러옴 | 백엔드가 프런트엔드 주소를 허용하지 않은 경우입니다. `CORS_ALLOWED_ORIGINS`가 `http://localhost:5174`인지 확인하고 `make`를 다시 실행합니다. |
 
 배포 방법은 [DEPLOY.md](./DEPLOY.md)에 정리했습니다.
